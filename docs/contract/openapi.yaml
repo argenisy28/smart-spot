@@ -1,0 +1,1022 @@
+openapi: 3.1.0
+info:
+  title: Smart Spot API
+  version: 1.0.0
+  description: |
+    REST API between the Smart Spot React frontend, the ESP32-S3 gateway and the
+    FastAPI backend. Follows SRS v1.3 and the team decisions of Dec 5, 2026.
+
+    - All times include the time zone offset and are interpreted in the facility
+      time zone (America/Puerto_Rico) (FR-25).
+    - Every error uses the `Error` shape.
+    - Users authenticate with a JWT (`bearerAuth`). Tokens expire 30 minutes after
+      issue; each successful request returns a fresh token in the
+      `X-Refreshed-Token` response header (NFR-S03). Logout revokes the token (FR-08).
+    - Devices authenticate with `X-Device-Key` (`deviceKey`).
+    - Team rules: reservations last at most 4 hours, start at most 7 days ahead,
+      and a customer may hold one Scheduled reservation at a time.
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local development
+
+tags:
+  - name: Health
+  - name: Accounts
+    description: FR-01 to FR-08
+  - name: Spaces
+    description: FR-09 to FR-14
+  - name: Reservations
+    description: FR-15 to FR-25, FR-30
+  - name: Access
+    description: FR-26 to FR-31
+  - name: Devices
+    description: FR-09 to FR-11, FR-41, FR-46 to FR-48
+  - name: Operations
+    description: Manager and administrator monitoring (FR-32, FR-38)
+  - name: Administration
+    description: FR-33 to FR-37, FR-39
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Backend and database status
+      security: []
+      responses:
+        "200":
+          description: Backend and database are running
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /auth/register:
+    post:
+      tags: [Accounts]
+      summary: Create a Customer account (FR-01, FR-02)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /auth/login:
+    post:
+      tags: [Accounts]
+      summary: Log in with username or email (FR-03, FR-04)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /auth/logout:
+    post:
+      tags: [Accounts]
+      summary: End the session and revoke the token (FR-08)
+      responses:
+        "204": { description: Logged out }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me:
+    get:
+      tags: [Accounts]
+      summary: View own profile (FR-07)
+      responses:
+        "200":
+          description: The current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      tags: [Accounts]
+      summary: Change own username or email (FR-07)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateMeRequest" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /spaces:
+    get:
+      tags: [Spaces]
+      summary: All spaces with their current status (FR-12)
+      description: Any logged-in role. The frontend polls this every 2 seconds (NFR-P01).
+      responses:
+        "200":
+          description: List of spaces
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Space" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /spaces/{space_id}:
+    get:
+      tags: [Spaces]
+      summary: One space
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      responses:
+        "200":
+          description: The space
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /reservations:
+    post:
+      tags: [Reservations]
+      summary: Reserve a space for a time period (FR-15 to FR-19)
+      description: Customer only. Eligibility and overlap are checked in the same transaction that saves the reservation (FR-18, NFR-R05).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReservationCreate" }
+      responses:
+        "201":
+          description: Reservation created with status scheduled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reservation" }
+        "400":
+          description: validation_error, start_in_past, invalid_period, too_long, too_far_ahead
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: unknown_space
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: space_disabled, space_outdated, space_occupied, time_conflict, active_reservation_exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      tags: [Reservations]
+      summary: List reservations (FR-20)
+      description: Customers get their own Scheduled and Active reservations. Managers and administrators get all, with optional filters.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: "#/components/schemas/ReservationStatus" }
+        - name: space_id
+          in: query
+          required: false
+          schema: { type: string, examples: ["A-01"] }
+        - name: user_id
+          in: query
+          required: false
+          schema: { type: integer }
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: List of reservations (no paging)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Reservation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /reservations/{reservation_id}:
+    get:
+      tags: [Reservations]
+      summary: One reservation
+      description: Owner, Manager or Administrator. Another customer's reservation returns 404.
+      parameters:
+        - $ref: "#/components/parameters/ReservationId"
+      responses:
+        "200":
+          description: The reservation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reservation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /reservations/{reservation_id}/cancel:
+    post:
+      tags: [Reservations]
+      summary: Cancel a Scheduled reservation (FR-21, FR-36)
+      description: Owner or Administrator.
+      parameters:
+        - $ref: "#/components/parameters/ReservationId"
+      responses:
+        "200":
+          description: The canceled reservation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reservation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: not_cancelable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /reservations/{reservation_id}/qr:
+    get:
+      tags: [Reservations]
+      summary: The QR pass text for a Scheduled reservation (FR-30, NFR-S05)
+      description: Owner only.
+      parameters:
+        - $ref: "#/components/parameters/ReservationId"
+      responses:
+        "200":
+          description: QR pass
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QRPass" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: credential_unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /access/validate:
+    post:
+      tags: [Access]
+      summary: Check a QR pass at the entrance (FR-26 to FR-28, FR-31)
+      description: |
+        Administrator only (the /scanner page). Allow and deny both return 200.
+        On allow, the reservation becomes active and the credential stops working.
+        Every decision is saved as an access event (FR-29).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessValidateRequest" }
+      responses:
+        "200":
+          description: Allow or deny decision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessDecision" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /access/events:
+    get:
+      tags: [Access]
+      summary: History of entrance decisions (FR-29)
+      description: Manager or Administrator.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: List of access events, newest first (no paging)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AccessEvent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /devices/reports:
+    post:
+      tags: [Devices]
+      summary: Report occupancy of all spaces of a gateway (FR-09 to FR-11, FR-41)
+      description: |
+        Sent on every state change and at least every 5 seconds. The whole report
+        is accepted or rejected (FR-10). The backend records the arrival time.
+      security:
+        - deviceKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceReport" }
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceReportResult" }
+        "400":
+          description: validation_error, unsupported_state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: device_unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: space_not_assigned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /ops/devices:
+    get:
+      tags: [Operations]
+      summary: Devices with communication status (FR-32, FR-46)
+      description: Manager or Administrator.
+      responses:
+        "200":
+          description: List of devices
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Device" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /analytics/reservations:
+    get:
+      tags: [Operations]
+      summary: Reservation counts for a period (FR-38)
+      description: Manager or Administrator.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReservationAnalytics" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/users:
+    get:
+      tags: [Administration]
+      summary: List users (FR-33)
+      responses:
+        "200":
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Administration]
+      summary: Create a user with any role (FR-33)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminUserCreate" }
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/users/{user_id}:
+    patch:
+      tags: [Administration]
+      summary: Change details or role, or deactivate a user (FR-33)
+      description: A deactivated user can't log in or reserve; their existing reservations are denied entry with account_inactive.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminUserUpdate" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: forbidden, self_change_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/spaces:
+    post:
+      tags: [Administration]
+      summary: Register a space (FR-34)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SpaceCreate" }
+      responses:
+        "201":
+          description: Space created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/spaces/{space_id}:
+    patch:
+      tags: [Administration]
+      summary: Rename, or enable/disable a space for reservations (FR-34)
+      description: Disabling keeps existing reservations and rejects new ones (space_disabled).
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SpaceUpdate" }
+      responses:
+        "200":
+          description: Updated space
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/devices:
+    post:
+      tags: [Administration]
+      summary: Register a device and assign its spaces (FR-35, NFR-S06)
+      description: The device key is returned only in this response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceCreate" }
+      responses:
+        "201":
+          description: Device created, with its key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceWithKey" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/devices/{device_id}:
+    patch:
+      tags: [Administration]
+      summary: Change name or assigned spaces, or deactivate a device (FR-35)
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceUpdate" }
+      responses:
+        "200":
+          description: Updated device
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/devices/{device_id}/rotate-key:
+    post:
+      tags: [Administration]
+      summary: Issue a new device key; the old one stops working (NFR-S06)
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+      responses:
+        "200":
+          description: Device with its new key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceWithKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/config:
+    get:
+      tags: [Administration]
+      summary: View the operational settings (FR-39)
+      responses:
+        "200":
+          description: Current settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Config" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      tags: [Administration]
+      summary: Change the operational settings (FR-37, FR-39)
+      description: A value outside its range is rejected with out_of_range and nothing is saved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfigUpdate" }
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Config" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    deviceKey:
+      type: apiKey
+      in: header
+      name: X-Device-Key
+
+  parameters:
+    SpaceId:
+      name: space_id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[A-Z]-[0-9]{2}$", examples: ["A-01"] }
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^GW-[0-9]{2}$", examples: ["GW-01"] }
+    ReservationId:
+      name: reservation_id
+      in: path
+      required: true
+      schema: { type: integer }
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: { type: integer }
+
+  responses:
+    BadRequest:
+      description: Invalid input (see error.code)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: unauthenticated or invalid_credentials
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: forbidden or account_inactive
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: not_found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Duplicate or state conflict (see error.code)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ServiceUnavailable:
+      description: service_unavailable
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - validation_error
+                - start_in_past
+                - invalid_period
+                - too_long
+                - too_far_ahead
+                - out_of_range
+                - unsupported_state
+                - unauthenticated
+                - invalid_credentials
+                - device_unauthorized
+                - forbidden
+                - account_inactive
+                - self_change_forbidden
+                - not_found
+                - unknown_space
+                - username_taken
+                - email_taken
+                - space_disabled
+                - space_outdated
+                - space_occupied
+                - time_conflict
+                - active_reservation_exists
+                - not_cancelable
+                - credential_unavailable
+                - space_already_exists
+                - device_already_exists
+                - space_already_assigned
+                - space_not_assigned
+                - storage_failure
+                - service_unavailable
+            message:
+              type: string
+              description: Human-readable text to show the user
+            field:
+              type: string
+              description: Present only when one input caused the problem
+      examples:
+        - error:
+            code: time_conflict
+            message: Space A-01 is already reserved from 4:00 to 6:00 PM.
+            field: start_time
+
+    Role:
+      type: string
+      enum: [customer, manager, administrator]
+
+    User:
+      type: object
+      required: [id, username, email, role, active]
+      properties:
+        id: { type: integer, examples: [17] }
+        username: { type: string, examples: ["maria.r"] }
+        email: { type: string, format: email, examples: ["maria@example.com"] }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 50 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          description: Username or email
+        password: { type: string }
+
+    LoginResponse:
+      type: object
+      required: [token, token_type, expires_in_seconds, user]
+      properties:
+        token:
+          type: string
+          description: JWT with sub (user id), role, jti and exp claims
+        token_type: { type: string, const: bearer }
+        expires_in_seconds: { type: integer, const: 1800 }
+        user: { $ref: "#/components/schemas/User" }
+
+    UpdateMeRequest:
+      type: object
+      minProperties: 1
+      properties:
+        username: { type: string, minLength: 3, maxLength: 50 }
+        email: { type: string, format: email }
+
+    SpaceStatus:
+      type: string
+      description: "Precedence: unavailable > occupied > reserved > available (FR-12)"
+      enum: [available, occupied, reserved, unavailable]
+
+    Occupancy:
+      type: object
+      required: [state, outdated, last_valid_report_at]
+      properties:
+        state:
+          type: [string, "null"]
+          enum: [occupied, vacant, null]
+        outdated:
+          type: boolean
+          description: True when no valid report arrived within the device timeout (FR-14)
+        last_valid_report_at:
+          type: [string, "null"]
+          format: date-time
+
+    Space:
+      type: object
+      required: [id, name, status, enabled_for_reservations, occupancy]
+      properties:
+        id: { type: string, examples: ["A-01"] }
+        name: { type: string, examples: ["Level 1, space 1"] }
+        status: { $ref: "#/components/schemas/SpaceStatus" }
+        enabled_for_reservations: { type: boolean }
+        occupancy: { $ref: "#/components/schemas/Occupancy" }
+
+    SpaceCreate:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, pattern: "^[A-Z]-[0-9]{2}$", examples: ["A-01"] }
+        name: { type: string }
+        enabled_for_reservations: { type: boolean, default: true }
+
+    SpaceUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string }
+        enabled_for_reservations: { type: boolean }
+
+    ReservationStatus:
+      type: string
+      enum: [scheduled, active, completed, canceled, expired]
+
+    ReservationCreate:
+      type: object
+      required: [space_id, start_time, end_time]
+      properties:
+        space_id: { type: string, examples: ["A-01"] }
+        start_time: { type: string, format: date-time, examples: ["2026-12-10T15:00:00-04:00"] }
+        end_time:
+          type: string
+          format: date-time
+          description: After start_time and at most 4 hours later
+          examples: ["2026-12-10T17:00:00-04:00"]
+
+    Reservation:
+      type: object
+      required: [id, space_id, user_id, start_time, end_time, status, created_at, entered_at, canceled_at]
+      properties:
+        id: { type: integer, examples: [2041] }
+        space_id: { type: string }
+        user_id: { type: integer }
+        start_time: { type: string, format: date-time }
+        end_time: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/ReservationStatus" }
+        created_at: { type: string, format: date-time }
+        entered_at: { type: [string, "null"], format: date-time }
+        canceled_at: { type: [string, "null"], format: date-time }
+
+    QRPass:
+      type: object
+      required: [reservation_id, qr_value, valid_from, valid_until]
+      properties:
+        reservation_id: { type: integer }
+        qr_value:
+          type: string
+          description: Random single-use credential, no personal data (NFR-S05)
+          pattern: "^SSQR1\\."
+          examples: ["SSQR1.vK3n9QpZ0r2Lx8sW4yT6bH1mC5dF7gJa"]
+        valid_from:
+          type: string
+          format: date-time
+          description: Start time minus the early entrance allowance
+        valid_until:
+          type: string
+          format: date-time
+          description: Start time plus the expiration grace period
+
+    AccessValidateRequest:
+      type: object
+      required: [credential]
+      properties:
+        credential:
+          type: string
+          description: Text read from the QR code; empty when the camera couldn't read it
+
+    AccessReason:
+      type: string
+      enum: [ok, unreadable, unknown, already_used, canceled, expired, completed, outside_window, account_inactive]
+
+    AccessDecision:
+      type: object
+      required: [decision, reason, decided_at]
+      properties:
+        decision: { type: string, enum: [allow, deny] }
+        reason: { $ref: "#/components/schemas/AccessReason" }
+        reservation_id: { type: [integer, "null"] }
+        user_id: { type: [integer, "null"] }
+        space_id: { type: [string, "null"] }
+        decided_at: { type: string, format: date-time }
+
+    AccessEvent:
+      allOf:
+        - $ref: "#/components/schemas/AccessDecision"
+        - type: object
+          required: [id]
+          properties:
+            id: { type: integer }
+
+    Reading:
+      type: object
+      required: [space_id, state]
+      properties:
+        space_id: { type: string, examples: ["A-01"] }
+        state: { type: string, enum: [occupied, vacant] }
+        distance_cm:
+          type: number
+          description: Optional, helps calibration
+
+    DeviceReport:
+      type: object
+      required: [device_id, readings]
+      properties:
+        device_id: { type: string, examples: ["GW-01"] }
+        readings:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Reading" }
+
+    DeviceReportResult:
+      type: object
+      required: [accepted, received_at, readings_applied]
+      properties:
+        accepted: { type: boolean, const: true }
+        received_at: { type: string, format: date-time }
+        readings_applied: { type: integer }
+
+    Device:
+      type: object
+      required: [id, name, active, assigned_space_ids, communication, last_seen_at]
+      properties:
+        id: { type: string, examples: ["GW-01"] }
+        name: { type: string }
+        active: { type: boolean }
+        assigned_space_ids:
+          type: array
+          items: { type: string }
+        communication:
+          type: string
+          enum: [online, outdated, never_seen]
+        last_seen_at: { type: [string, "null"], format: date-time }
+
+    DeviceCreate:
+      type: object
+      required: [id, name, assigned_space_ids]
+      properties:
+        id: { type: string, pattern: "^GW-[0-9]{2}$", examples: ["GW-01"] }
+        name: { type: string }
+        assigned_space_ids:
+          type: array
+          items: { type: string }
+
+    DeviceUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string }
+        assigned_space_ids:
+          type: array
+          items: { type: string }
+        active: { type: boolean }
+
+    DeviceWithKey:
+      type: object
+      required: [device, device_key]
+      properties:
+        device: { $ref: "#/components/schemas/Device" }
+        device_key:
+          type: string
+          description: Shown only once; store it in the firmware's secrets.h
+          examples: ["dk_7Rq2xP9mVb4Ls1Tn8Kc3Wy6Hz0Fd5Ga"]
+
+    AdminUserCreate:
+      type: object
+      required: [username, email, password, role]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 50 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        role: { $ref: "#/components/schemas/Role" }
+
+    AdminUserUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        username: { type: string, minLength: 3, maxLength: 50 }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+
+    ReservationAnalytics:
+      type: object
+      required: [from, to, created, canceled, completed, expired]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        created: { type: integer }
+        canceled: { type: integer }
+        completed: { type: integer }
+        expired: { type: integer }
+
+    Config:
+      type: object
+      required: [reservation_grace_minutes, early_entry_minutes, device_timeout_seconds, time_zone]
+      properties:
+        reservation_grace_minutes: { type: integer, minimum: 5, maximum: 60, default: 15 }
+        early_entry_minutes: { type: integer, minimum: 0, maximum: 30, default: 5 }
+        device_timeout_seconds: { type: integer, minimum: 10, maximum: 300, default: 15 }
+        time_zone:
+          type: string
+          const: America/Puerto_Rico
+          readOnly: true
+
+    ConfigUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        reservation_grace_minutes: { type: integer, minimum: 5, maximum: 60 }
+        early_entry_minutes: { type: integer, minimum: 0, maximum: 30 }
+        device_timeout_seconds: { type: integer, minimum: 10, maximum: 300 }
