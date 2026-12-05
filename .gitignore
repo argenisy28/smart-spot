@@ -232,3 +232,4 @@ __marimo__/
 # PlatformIO build output and per-computer editor files
 .pio/
 firmware/**/.vscode/
+node_modules/
