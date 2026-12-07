@@ -232,3 +232,6 @@ __marimo__/
 # PlatformIO build output and per-computer editor files
 .pio/
 firmware/**/.vscode/
+# Node frontend dependencies and TypeScript build metadata
+node_modules/
+*.tsbuildinfo
