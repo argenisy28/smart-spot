@@ -5,5 +5,6 @@ pymysql
 cryptography
 pydantic-settings
 alembic
+bcrypt
 pytest
 httpx

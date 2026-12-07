@@ -235,3 +235,5 @@ firmware/**/.vscode/
 # Node frontend dependencies and TypeScript build metadata
 node_modules/
 *.tsbuildinfo
+# Local SQLite databases used for testing
+backend/*.db
