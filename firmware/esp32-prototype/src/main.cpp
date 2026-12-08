@@ -89,21 +89,41 @@ ParkingSpot parkingSpots[] =
      * Parking Spot 1
      *
      * TRIG  -> GPIO 5
-     * ECHO  -> GPIO 4
-     * GREEN -> GPIO 6
-     * RED   -> GPIO 7
+     * ECHO  -> GPIO 6
+     * GREEN -> GPIO 7
+     * RED   -> GPIO 15
      */
-    {1, 5, 4, 6, 7, ParkingState::FREE, ParkingState::FREE, false, false},
+    {1, 5, 6, 7, 15, ParkingState::FREE, ParkingState::FREE, false, false},
 
     /*
      * Parking Spot 2
      *
-     * TRIG  -> GPIO 9
-     * ECHO  -> GPIO 8
-     * GREEN -> GPIO 10
-     * RED   -> GPIO 11
+     * TRIG  -> GPIO 16
+     * ECHO  -> GPIO 17
+     * GREEN -> GPIO 18
+     * RED   -> GPIO 8
      */
-    {2, 9, 8, 10, 11, ParkingState::FREE, ParkingState::FREE, false, false}
+    {2, 16, 17, 18, 8, ParkingState::FREE, ParkingState::FREE, false, false},
+
+     /*
+     * Parking Spot 3
+     *
+     * TRIG  -> GPIO 40
+     * ECHO  -> GPIO 39
+     * GREEN -> GPIO 21
+     * RED   -> GPIO 20
+     */
+    {3, 40, 39, 21, 20, ParkingState::FREE, ParkingState::FREE, false, false},
+
+     /*
+     * Parking Spot 4
+     *
+     * TRIG  -> GPIO 1
+     * ECHO  -> GPIO 2
+     * GREEN -> GPIO 42
+     * RED   -> GPIO 41
+     */
+    {4, 1, 2, 42, 41, ParkingState::FREE, ParkingState::FREE, false, false}
 };
 
 // Automatically calculate the number of parking spots.
@@ -116,7 +136,7 @@ const int NUMBER_OF_SPOTS =
 
 // Toy-car prototype threshold used internally to detect occupancy.
 // Distance is not stored or reported; outputs show parking status only.
-const float DETECTION_DISTANCE_CM = 20.0;
+const float DETECTION_DISTANCE_CM = 10.0;
 
 // Maximum amount of time to wait for an ultrasonic echo.
 const unsigned long ECHO_TIMEOUT_US = 30000;
@@ -139,13 +159,10 @@ const int SCREEN_HEIGHT = 64;
 // Common SSD1306 I2C address.
 const int OLED_ADDRESS = 0x3C;
 
-// Keep two readable rows per page; additional configured spots rotate.
-const int SPOTS_PER_PAGE = 2;
-const int DISPLAY_PAGE_COUNT =
-    (NUMBER_OF_SPOTS + SPOTS_PER_PAGE - 1) / SPOTS_PER_PAGE;
-const unsigned long DISPLAY_PAGE_INTERVAL_MS = 3000;
-int displayPage = 0;
-unsigned long lastDisplayPageChangeMs = 0;
+// Blink error numbers without adding delays to sensor scanning.
+const unsigned long ERROR_BLINK_INTERVAL_MS = 500;
+bool errorNumbersVisible = true;
+unsigned long lastErrorBlinkMs = 0;
 
 // Display failure must not prevent sensor or LED operation.
 // Set true only after the OLED responds and its buffer initializes.
@@ -255,7 +272,7 @@ void setup()
 
     // Show CHECKING until each spot has a confirmed status.
     updateDisplay();
-    lastDisplayPageChangeMs = millis();
+    lastErrorBlinkMs = millis();
     Serial.println("====================================");
 }
 
@@ -280,14 +297,21 @@ void loop()
         // measurement to dissipate.
         delay(SENSOR_SEQUENCE_DELAY_MS);
 
-        // Rotate even when occupancy is unchanged, without extra delays.
+        // Refresh blinking errors even when the confirmed status is unchanged.
         const unsigned long now = millis();
-        if (oledReady && DISPLAY_PAGE_COUNT > 1 &&
-            now - lastDisplayPageChangeMs >= DISPLAY_PAGE_INTERVAL_MS)
+        if (oledReady && now - lastErrorBlinkMs >= ERROR_BLINK_INTERVAL_MS)
         {
-            displayPage = (displayPage + 1) % DISPLAY_PAGE_COUNT;
-            lastDisplayPageChangeMs = now;
-            updateDisplay();
+            lastErrorBlinkMs = now;
+            errorNumbersVisible = !errorNumbersVisible;
+            for (int j = 0; j < NUMBER_OF_SPOTS; j++)
+            {
+                if (parkingSpots[j].initialized &&
+                    parkingSpots[j].spotStatus == ParkingState::ERROR)
+                {
+                    updateDisplay();
+                    break;
+                }
+            }
         }
     }
 }
@@ -462,84 +486,48 @@ void updateLEDs(ParkingSpot &spot)
 
 void updateDisplay()
 {
-    // All callers can request a refresh safely when the OLED is disabled.
-    // Sensor confirmation, LEDs, and Serial output remain independent.
     if (!oledReady)
     {
         return;
     }
 
-    // Clear the previous frame.
     display.clearDisplay();
-
-    // Configure standard text appearance.
+    display.setTextWrap(false);
     display.setTextColor(SSD1306_WHITE);
     display.setTextSize(1);
+    // Default font: 11 characters at 6 pixels each.
+    display.setCursor((SCREEN_WIDTH - 11 * 6) / 2, 4);
+    display.print("Spot Status");
+    display.drawLine(0, 17, SCREEN_WIDTH - 1, 17, SSD1306_WHITE);
 
+    // Four fixed columns keep every prototype spot visible at once.
+    static_assert(NUMBER_OF_SPOTS == 4, "OLED layout requires four spots");
+    const int cellWidth = SCREEN_WIDTH / NUMBER_OF_SPOTS;
+    display.setTextSize(3);
 
-    // --------------------------------------------------------
-    // Header
-    // --------------------------------------------------------
-
-    display.setCursor(4, 2);
-    display.println("Parking Availability");
-
-    // Horizontal separator.
-    display.drawLine(
-        0,
-        13,
-        SCREEN_WIDTH - 1,
-        13,
-        SSD1306_WHITE
-    );
-
-
-    // --------------------------------------------------------
-    // Configured Parking Spots on the Current Page
-    // --------------------------------------------------------
-
-    const int firstSpot = displayPage * SPOTS_PER_PAGE;
-    for (int i = firstSpot;
-         i < NUMBER_OF_SPOTS && i < firstSpot + SPOTS_PER_PAGE;
-         i++)
+    for (int i = 0; i < NUMBER_OF_SPOTS; i++)
     {
         const ParkingSpot &spot = parkingSpots[i];
-        display.setCursor(5, 24 + (i - firstSpot) * 18);
-        display.print("Spot ");
-        display.print(spot.id);
-        display.print(": ");
+        const int left = i * cellWidth;
+        const bool occupied = spot.initialized &&
+            spot.spotStatus == ParkingState::OCCUPIED;
+
+        if (occupied)
+        {
+            display.fillRect(left + 2, 26, cellWidth - 4, 32, SSD1306_WHITE);
+        }
+        display.setTextColor(occupied ? SSD1306_BLACK : SSD1306_WHITE);
+        display.setCursor(left + (cellWidth - 18) / 2, 30);
 
         if (!spot.initialized)
         {
-            display.print("CHECKING");
+            display.print("-");
         }
-        else if (spot.spotStatus == ParkingState::ERROR)
+        else if (spot.spotStatus != ParkingState::ERROR || errorNumbersVisible)
         {
-            display.print("ERROR");
-        }
-        else if (spot.spotStatus == ParkingState::OCCUPIED)
-        {
-            display.print("OCCUPIED");
-        }
-        else
-        {
-            display.print("FREE");
+            display.print(spot.id);
         }
     }
-
-    if (DISPLAY_PAGE_COUNT > 1)
-    {
-        display.setCursor(5, 56);
-        display.print("Page ");
-        display.print(displayPage + 1);
-        display.print("/");
-        display.print(DISPLAY_PAGE_COUNT);
-    }
-
-
-    // --------------------------------------------------------
-    // Send Frame to OLED
-    // --------------------------------------------------------
 
     display.display();
 }
