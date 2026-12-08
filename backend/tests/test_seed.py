@@ -27,7 +27,7 @@ def test_seed_creates_the_team_test_data():
         device = db.get(Device, "GW-01")
         assert key is not None and device.key_hash == hash_key(key)
 
-        assert [s.id for s in db.query(Space).order_by(Space.id)] == ["A-01", "A-02"]
+        assert [s.id for s in db.query(Space).order_by(Space.id)] == ["A-01", "A-02", "A-03", "A-04"]
         assert all(s.device_id == "GW-01" for s in db.query(Space))
 
         settings = db.get(Setting, 1)
@@ -39,4 +39,4 @@ def test_seed_can_run_twice_without_duplicates():
         seed(db, "Admin12345")
         assert seed(db, "Admin12345") is None  # GW-01 already exists, key unchanged
         assert db.query(User).count() == 1
-        assert db.query(Space).count() == 2
+        assert db.query(Space).count() == 4

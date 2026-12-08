@@ -23,7 +23,7 @@ FastAPI REST API, business rules and database. Owners: Zapata, Argenis.
    python -m app.seed
    ```
 
-   The seed asks for a password for the `admin` user and creates spaces `A-01`, `A-02` and device `GW-01`. It prints the GW-01 device key **once**; copy it into the firmware's `secrets.h`. Running it again skips what already exists.
+   The seed asks for a password for the `admin` user and creates spaces `A-01` to `A-04` and device `GW-01`. It prints the GW-01 device key **once**; copy it into the firmware's `secrets.h`. Running it again skips what already exists.
 
 ## Run
 

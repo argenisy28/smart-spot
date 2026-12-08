@@ -13,12 +13,17 @@ from app.core.security import hash_key, hash_password, new_device_key
 from app.database import SessionLocal
 from app.models import Device, Setting, Space, User
 
-SPACES = [("A-01", "Level 1, space 1"), ("A-02", "Level 1, space 2")]
+SPACES = [
+    ("A-01", "Level 1, space 1"),
+    ("A-02", "Level 1, space 2"),
+    ("A-03", "Level 1, space 3"),
+    ("A-04", "Level 1, space 4"),
+]
 DEVICE_ID = "GW-01"
 
 
 def seed(db: Session, admin_password: str) -> str | None:
-    """Create settings, the admin user, spaces A-01/A-02 and device GW-01.
+    """Create settings, the admin user, spaces A-01 to A-04 and device GW-01.
 
     Returns the new device key if GW-01 was created now, otherwise None.
     """
@@ -54,7 +59,7 @@ def main() -> None:
         raise SystemExit("Password too short; nothing was saved.")
     with SessionLocal() as db:
         key = seed(db, password)
-    print("Seed complete: admin user, spaces A-01 and A-02, device GW-01.")
+    print("Seed complete: admin user, spaces A-01 to A-04, device GW-01.")
     if key:
         print(f"Device key for GW-01 (shown only once; put it in the firmware's secrets.h): {key}")
     else:
