@@ -1,9 +1,11 @@
-# SMART SPOT — IoT PROTOTYPE SPECIFICATIONS
+# SMART SPOT — IoT PROTOTYPE SPECIFICATIONS - WIP
 Prepared by: Felix X. Pagan Gonzalez
 
 Hardware validation: Reported working on the physical prototype.
 
-IMPORTANT: The IoT reporting system shall transmit occupancy reports to the backend in accordance with the requirements defined in the Smart Spot API Contract [API Contract](../../docs/contract/openapi.yaml).
+IMPORTANT: The IoT reporting system shall transmit occupancy reports
+to the backend in accordance with the requirements defined in the 
+Smart Spot API Contract [API Contract](../../docs/contract/openapi.yaml).
 
 ## HARDWARE
 
@@ -86,7 +88,7 @@ If the OLED fails initialization, sensing, LEDs, and Serial continue.
 | GPIO 38 | Drives the onboard RGB LED on DevKitC-1 v1.1. |
 | GPIO 0, 3, 45, 46 | Strapping pins sampled at reset. Avoid external loads that could change their startup levels. |
 
-## OCCUPANCY REPORT JSON
+## OCCUPANCY REPORT JSON - WIP
 
 The gateway sends a complete snapshot of its four configured spaces to
 `POST <IOT_API_BASE_URL>/devices/reports`. For a base URL ending in `/api/v1`,
@@ -157,7 +159,7 @@ interval. Wi-Fi and HTTP run on a separate FreeRTOS worker, while sensor
 scanning and OLED updates continue. During network delays, pending snapshots
 are replaced by the newest state rather than retained as an event history.
 
-### Backend acknowledgment
+### Backend acknowledgment - WIP
 
 The expected response is HTTP `200` with:
 
