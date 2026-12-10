@@ -3,6 +3,8 @@ Prepared by: Felix X. Pagan Gonzalez
 
 Hardware validation: Reported working on the physical prototype.
 
+IMPORTANT: The IoT reporting system shall transmit occupancy reports to the backend in accordance with the requirements defined in the Smart Spot API Contract [API Contract](../../docs/contract/openapi.yaml).
+
 ## HARDWARE
 
 - 1 ESP32-S3-DevKitC-1 with ESP32-S3-WROOM-2
@@ -83,6 +85,168 @@ If the OLED fails initialization, sensing, LEDs, and Serial continue.
 | GPIO 43–44 | UART TX/RX through the USB-to-UART bridge. Keep free for uploads and Serial. |
 | GPIO 38 | Drives the onboard RGB LED on DevKitC-1 v1.1. |
 | GPIO 0, 3, 45, 46 | Strapping pins sampled at reset. Avoid external loads that could change their startup levels. |
+
+## OCCUPANCY REPORT JSON
+
+The gateway sends a complete snapshot of its four configured spaces to
+`POST <IOT_API_BASE_URL>/devices/reports`. For a base URL ending in `/api/v1`,
+the resulting path is `/api/v1/devices/reports`.
+
+Request headers:
+
+```http
+Content-Type: application/json
+Accept: application/json
+X-Device-Key: <provisioned device key>
+```
+
+The device key is supplied through the header, not the JSON body. This
+endpoint uses device authentication rather than a user JWT.
+
+Example request body (identifiers illustrate a backend assignment):
+
+```json
+{
+  "device_id": "GW-01",
+  "readings": [
+    { "space_id": "A-01", "state": "occupied" },
+    { "space_id": "A-02", "state": "vacant" },
+    { "space_id": "A-03", "state": "error" },
+    { "space_id": "A-04", "state": "vacant" }
+  ]
+}
+```
+
+| Field | JSON type | Source and meaning |
+| --- | --- | --- |
+| `device_id` | string | `IOT_DEVICE_ID`; registered backend gateway ID |
+| `readings` | array of objects | Complete snapshot, one entry for each of the four configured spots |
+| `readings[].space_id` | string | Corresponding `IOT_SPACE_1` through `IOT_SPACE_4`; registered space assigned to this gateway |
+| `readings[].state` | string | Confirmed occupancy classification, mapped as shown below |
+
+All fields shown are required. The API schema requires at least one reading;
+this prototype sends four. The existing API registration rules use gateway
+IDs such as `GW-01` and space IDs such as `A-01`. Physical names such as
+`PROTO-GW-01` and `PROTO-SM-001` are separate from these API identifiers.
+Example IDs do not create or register backend records automatically.
+
+| Firmware condition | JSON `state` | Reporting behavior |
+| --- | --- | --- |
+| Confirmed `FREE` | `"vacant"` | Space has no detected vehicle |
+| Confirmed `OCCUPIED` | `"occupied"` | Vehicle detected |
+| Confirmed `ERROR` | `"error"` | Occupancy cannot be determined from the sensor |
+| Uninitialized / CHECKING | No value sent | Wait until all four spots have a confirmed classification |
+
+`error` is the project-approved extension requested for backend implementation.
+The original API contract allowed only `occupied` and `vacant`; the backend
+and contract must accept `error` for fault-containing reports to succeed.
+A confirmed ERROR counts as initialized and does not suppress the report.
+Do not substitute `vacant` for a sensor fault.
+
+The firmware omits the optional API `distance_cm` field and sends no sensor
+ID, request timestamp, or reservation status. Availability and reservations
+are determined by the backend.
+
+JSON is constructed in [IoTReporter::post()](src/IoTReporter.cpp) using cJSON,
+serialized with `cJSON_PrintUnformatted()`, and passed to `HTTPClient::POST()`.
+It exists temporarily in memory and is not saved as a JSON file.
+
+Confirmed changes trigger reports; unchanged occupancy is reported every
+four seconds in normal operation, leaving margin below the API's five-second
+interval. Wi-Fi and HTTP run on a separate FreeRTOS worker, while sensor
+scanning and OLED updates continue. During network delays, pending snapshots
+are replaced by the newest state rather than retained as an event history.
+
+### Backend acknowledgment
+
+The expected response is HTTP `200` with:
+
+```json
+{
+  "accepted": true,
+  "received_at": "2026-12-10T10:00:00-04:00",
+  "readings_applied": 4
+}
+```
+
+The backend supplies `received_at`. The firmware checks boolean `accepted`
+is true, `readings_applied` equals four, and `received_at` is a nonempty string;
+it does not fully validate timestamp syntax. The whole report is accepted or
+rejected. Rejected or failed requests do not advance the last-success time.
+
+## SECRETS.H CONFIGURATION
+
+The filename is **`secrets.h`**, plural. Its project-relative location is
+`firmware/esp32-prototype/include/secrets.h` in the repository, or
+`include/secrets.h` when working inside the firmware project.
+
+Create it from [include/secrets.example.h](include/secrets.example.h).
+From the firmware project directory, run this once if `secrets.h` does not
+already exist:
+
+```powershell
+Copy-Item include\secrets.example.h include\secrets.h
+```
+
+The file is excluded from Git. Keep real credentials out of committed files
+and Serial logs. The following example contains placeholders, not usable
+credentials; replace them with the actual configuration:
+
+```cpp
+#pragma once
+
+// Wi-Fi access point used by the ESP32.
+#define IOT_WIFI_SSID "YOUR_WIFI_NAME"
+#define IOT_WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+
+// Reachable backend address, including /api/v1; not the complete report URL.
+#define IOT_API_BASE_URL "http://192.168.1.50:8000/api/v1"
+
+// Registered backend gateway identity and its issued device key.
+#define IOT_DEVICE_ID "GW-01"
+#define IOT_DEVICE_KEY "YOUR_PROVISIONED_DEVICE_KEY"
+
+// Backend space assigned to each firmware spot, in spot order 1 through 4.
+#define IOT_SPACE_1 "A-01"
+#define IOT_SPACE_2 "A-02"
+#define IOT_SPACE_3 "A-03"
+#define IOT_SPACE_4 "A-04"
+
+// HTTP development setup; HTTPS requires a trusted PEM CA certificate string.
+#define IOT_ROOT_CA nullptr
+```
+
+| Macro | Configuration requirement |
+| --- | --- |
+| `IOT_WIFI_SSID` | Nonempty Wi-Fi network name |
+| `IOT_WIFI_PASSWORD` | Wi-Fi password; an empty string is supported for an open network |
+| `IOT_API_BASE_URL` | Reachable `http://` or `https://` backend base URL, including `/api/v1`; the reporter appends `/devices/reports` |
+| `IOT_DEVICE_ID` | Registered gateway API ID, such as `GW-01`, rather than physical name `PROTO-GW-01` |
+| `IOT_DEVICE_KEY` | Nonempty backend-issued key for that gateway, transmitted as `X-Device-Key` |
+| `IOT_SPACE_1`–`IOT_SPACE_4` | Four nonempty, distinct registered space IDs assigned to the gateway; map to firmware spots 1–4 respectively |
+| `IOT_ROOT_CA` | `nullptr` for HTTP; trusted PEM CA certificate string for HTTPS |
+
+Use the backend computer's reachable LAN IP or hostname. `localhost` on the
+ESP32 refers to the ESP32 itself. The example IP address is not a prescribed
+project address. The backend must listen on a reachable interface and port.
+
+An administrator registers the gateway and its assigned spaces, then supplies
+the device key returned by the backend. Key rotation invalidates the old key;
+update this configuration and rebuild/upload the firmware after rotation.
+Configuration is compiled into firmware, so other changes to `secrets.h`
+also require rebuilding and uploading.
+
+`main.cpp` includes `secrets.h` when present and otherwise uses the example
+template. The template's empty SSID/key disable reporting while local sensing
+continues. Missing required values, duplicate space IDs, an unsupported URL
+scheme, or HTTPS without a CA cause reporter initialization to fail. These
+local checks do not prove that credentials or backend assignments are valid.
+
+For HTTPS, supply the CA as a C++ string containing the PEM certificate and
+provision a correct device clock for certificate validation. Automatic clock
+synchronization is not implemented by the reporter, and certificate checking
+is not bypassed.
+
 
 ## REFERENCES
 
