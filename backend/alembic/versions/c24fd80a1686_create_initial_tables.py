@@ -2,7 +2,7 @@
 
 Revision ID: c24fd80a1686
 Revises: 
-Create Date: 2026-12-07 16:35:45.574283
+Create Date: 2026-12-10 18:08:07.698223
 
 """
 from typing import Sequence, Union
@@ -26,20 +26,24 @@ def upgrade() -> None:
     sa.Column('name', sa.String(length=100), nullable=False),
     sa.Column('key_hash', sa.String(length=64), nullable=False),
     sa.Column('active', sa.Boolean(), nullable=False),
-    sa.Column('last_seen_at', sa.DateTime(timezone=True), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('last_seen_at', sa.DateTime(), nullable=True),
+    sa.Column('created_at', sa.DateTime(), nullable=False),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('revoked_tokens',
     sa.Column('jti', sa.String(length=64), nullable=False),
-    sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('expires_at', sa.DateTime(), nullable=False),
     sa.PrimaryKeyConstraint('jti')
     )
     op.create_table('settings',
-    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('id', sa.Integer(), autoincrement=False, nullable=False),
     sa.Column('reservation_grace_minutes', sa.Integer(), nullable=False),
     sa.Column('early_entry_minutes', sa.Integer(), nullable=False),
     sa.Column('device_timeout_seconds', sa.Integer(), nullable=False),
+    sa.CheckConstraint('device_timeout_seconds BETWEEN 10 AND 300', name='ck_settings_device_timeout'),
+    sa.CheckConstraint('early_entry_minutes BETWEEN 0 AND 30', name='ck_settings_early_entry'),
+    sa.CheckConstraint('id = 1', name='ck_settings_single_row'),
+    sa.CheckConstraint('reservation_grace_minutes BETWEEN 5 AND 60', name='ck_settings_grace'),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('users',
@@ -49,7 +53,8 @@ def upgrade() -> None:
     sa.Column('password_hash', sa.String(length=255), nullable=False),
     sa.Column('role', sa.String(length=20), nullable=False),
     sa.Column('active', sa.Boolean(), nullable=False),
-    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('created_at', sa.DateTime(), nullable=False),
+    sa.CheckConstraint("role IN ('customer', 'manager', 'administrator')", name='ck_users_role'),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('email'),
     sa.UniqueConstraint('username')
@@ -60,7 +65,8 @@ def upgrade() -> None:
     sa.Column('enabled_for_reservations', sa.Boolean(), nullable=False),
     sa.Column('device_id', sa.String(length=10), nullable=True),
     sa.Column('occupancy_state', sa.String(length=10), nullable=True),
-    sa.Column('last_valid_report_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('last_valid_report_at', sa.DateTime(), nullable=True),
+    sa.CheckConstraint("occupancy_state IS NULL OR occupancy_state IN ('occupied', 'vacant')", name='ck_spaces_occupancy_state'),
     sa.ForeignKeyConstraint(['device_id'], ['devices.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
@@ -68,13 +74,15 @@ def upgrade() -> None:
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
     sa.Column('space_id', sa.String(length=10), nullable=False),
-    sa.Column('start_time', sa.DateTime(timezone=True), nullable=False),
-    sa.Column('end_time', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('start_time', sa.DateTime(), nullable=False),
+    sa.Column('end_time', sa.DateTime(), nullable=False),
     sa.Column('status', sa.String(length=20), nullable=False),
     sa.Column('qr_token_hash', sa.String(length=64), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
-    sa.Column('entered_at', sa.DateTime(timezone=True), nullable=True),
-    sa.Column('canceled_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('created_at', sa.DateTime(), nullable=False),
+    sa.Column('entered_at', sa.DateTime(), nullable=True),
+    sa.Column('canceled_at', sa.DateTime(), nullable=True),
+    sa.CheckConstraint("status IN ('scheduled', 'active', 'completed', 'canceled', 'expired')", name='ck_reservations_status'),
+    sa.CheckConstraint('end_time > start_time', name='ck_reservations_period'),
     sa.ForeignKeyConstraint(['space_id'], ['spaces.id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id'),
@@ -86,12 +94,13 @@ def upgrade() -> None:
 
     op.create_table('access_events',
     sa.Column('id', sa.Integer(), nullable=False),
-    sa.Column('decided_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('decided_at', sa.DateTime(), nullable=False),
     sa.Column('decision', sa.String(length=10), nullable=False),
     sa.Column('reason', sa.String(length=30), nullable=False),
     sa.Column('reservation_id', sa.Integer(), nullable=True),
     sa.Column('user_id', sa.Integer(), nullable=True),
     sa.Column('space_id', sa.String(length=10), nullable=True),
+    sa.CheckConstraint("decision IN ('allow', 'deny')", name='ck_access_events_decision'),
     sa.ForeignKeyConstraint(['reservation_id'], ['reservations.id'], ),
     sa.ForeignKeyConstraint(['space_id'], ['spaces.id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),

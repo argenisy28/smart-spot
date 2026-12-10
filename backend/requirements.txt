@@ -1,10 +1,12 @@
-fastapi
-uvicorn[standard]
-sqlalchemy
-pymysql
-cryptography
-pydantic-settings
-alembic
-bcrypt
-pytest
-httpx
+# Versions are pinned to minor releases so everyone gets the same behavior.
+# "~=" still allows bug-fix (patch) updates.
+fastapi~=0.165.2
+uvicorn[standard]~=0.56.0
+sqlalchemy~=2.1.10
+pymysql~=1.2.4
+cryptography~=51.0.1
+pydantic-settings~=2.16.4
+alembic~=1.20.1
+bcrypt~=5.1.0
+pytest~=9.2.0
+httpx~=0.29.0

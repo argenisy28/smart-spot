@@ -9,7 +9,7 @@ from getpass import getpass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_key, hash_password, new_device_key
+from app.core.security import hash_key, hash_password, new_device_key, password_too_long
 from app.database import SessionLocal
 from app.models import Device, Setting, Space, User
 
@@ -55,8 +55,8 @@ def seed(db: Session, admin_password: str) -> str | None:
 
 def main() -> None:
     password = getpass("Choose a password for the 'admin' user (min. 8 characters): ")
-    if len(password) < 8:
-        raise SystemExit("Password too short; nothing was saved.")
+    if len(password) < 8 or password_too_long(password):
+        raise SystemExit("Password must be 8 characters to 72 bytes long; nothing was saved.")
     with SessionLocal() as db:
         key = seed(db, password)
     print("Seed complete: admin user, spaces A-01 to A-04, device GW-01.")

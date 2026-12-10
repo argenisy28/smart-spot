@@ -237,3 +237,4 @@ node_modules/
 *.tsbuildinfo
 # Local SQLite databases used for testing
 backend/*.db
+backend/*.db-*
