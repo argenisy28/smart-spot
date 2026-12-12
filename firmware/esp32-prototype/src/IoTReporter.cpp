@@ -178,11 +178,12 @@ bool IoTReporter::post(const Snapshot& snapshot, int& httpStatus) {
         if (!reading) { valid = false; break; }
         // Attaching transfers ownership to root, which frees all child readings on cleanup.
         cJSON_AddItemToArray(readings, reading);
-        // Backend must implement the user-approved "error" extension to the existing enum.
-        const char* state = snapshot.states[i] == State::Occupied ? "occupied" :
-            (snapshot.states[i] == State::Error ? "error" : "vacant");
+        // A confirmed sensor fault is JSON null; normal occupancy remains a string.
         valid = cJSON_AddStringToObject(reading, "space_id", config_.spaceIds[i]) &&
-                cJSON_AddStringToObject(reading, "state", state);
+                (snapshot.states[i] == State::Error
+                    ? cJSON_AddNullToObject(reading, "state")
+                    : cJSON_AddStringToObject(reading, "state",
+                        snapshot.states[i] == State::Occupied ? "occupied" : "vacant"));
     }
     // Do not send a partially built report after an allocation failure.
     char* payload = valid ? cJSON_PrintUnformatted(root) : nullptr;

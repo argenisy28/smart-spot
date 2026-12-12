@@ -9,7 +9,7 @@
 // Network objects and JSON allocation belong exclusively to the worker task.
 class IoTReporter {
 public:
-    // Confirmed sensor classifications; Error is serialized as the backend extension "error".
+    // Confirmed sensor classifications; Error is serialized as JSON null.
     enum class State : uint8_t { Vacant, Occupied, Error };
     // This prototype reports one complete snapshot of four configured parking spaces.
     static constexpr size_t SpotCount = 4;

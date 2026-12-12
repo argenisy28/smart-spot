@@ -113,7 +113,7 @@ Example request body (identifiers illustrate a backend assignment):
   "readings": [
     { "space_id": "A-01", "state": "occupied" },
     { "space_id": "A-02", "state": "vacant" },
-    { "space_id": "A-03", "state": "error" },
+    { "space_id": "A-03", "state": null },
     { "space_id": "A-04", "state": "vacant" }
   ]
 }
@@ -124,7 +124,7 @@ Example request body (identifiers illustrate a backend assignment):
 | `device_id` | string | `IOT_DEVICE_ID`; registered backend gateway ID |
 | `readings` | array of objects | Complete snapshot, one entry for each of the four configured spots |
 | `readings[].space_id` | string | Corresponding `IOT_SPACE_1` through `IOT_SPACE_4`; registered space assigned to this gateway |
-| `readings[].state` | string | Confirmed occupancy classification, mapped as shown below |
+| `readings[].state` | string or null | Confirmed occupancy classification, mapped as shown below |
 
 All fields shown are required. The API schema requires at least one reading;
 this prototype sends four. The existing API registration rules use gateway
@@ -136,18 +136,8 @@ Example IDs do not create or register backend records automatically.
 | --- | --- | --- |
 | Confirmed `FREE` | `"vacant"` | Space has no detected vehicle |
 | Confirmed `OCCUPIED` | `"occupied"` | Vehicle detected |
-| Confirmed `ERROR` | `"error"` | Occupancy cannot be determined from the sensor |
+| Confirmed `ERROR` | `null` | Occupancy cannot be determined from the sensor |
 | Uninitialized / CHECKING | No value sent | Wait until all four spots have a confirmed classification |
-
-`error` is the project-approved extension requested for backend implementation.
-The original API contract allowed only `occupied` and `vacant`; the backend
-and contract must accept `error` for fault-containing reports to succeed.
-A confirmed ERROR counts as initialized and does not suppress the report.
-Do not substitute `vacant` for a sensor fault.
-
-The firmware omits the optional API `distance_cm` field and sends no sensor
-ID, request timestamp, or reservation status. Availability and reservations
-are determined by the backend.
 
 JSON is constructed in [IoTReporter::post()](src/IoTReporter.cpp) using cJSON,
 serialized with `cJSON_PrintUnformatted()`, and passed to `HTTPClient::POST()`.
