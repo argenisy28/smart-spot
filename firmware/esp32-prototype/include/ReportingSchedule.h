@@ -25,8 +25,9 @@ public:
             retryMs_ = 0;
             reconnect_ = false;
         } else {
-            // Client/configuration errors get 30 s; transient failures back off 1/2/4/5 s.
-            if (code >= 400 && code < 500) retryMs_ = 30000;
+            // Retry a missing route promptly. Other 4xx errors may need operator action.
+            if (code == 404) retryMs_ = 4000;
+            else if (code >= 400 && code < 500) retryMs_ = 30000;
             else if (!retryMs_) retryMs_ = 1000;
             else retryMs_ = retryMs_ >= 2500 ? 5000 : retryMs_ * 2;
             lastAttempt_ = now; // Retry delay begins after request completion.

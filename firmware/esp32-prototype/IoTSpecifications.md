@@ -166,6 +166,26 @@ is true, `readings_applied` equals four, and `received_at` is a nonempty string;
 it does not fully validate timestamp syntax. The whole report is accepted or
 rejected. Rejected or failed requests do not advance the last-success time.
 
+### HTTP retry timing
+
+The gateway uses the following local retry policy for failed occupancy reports.
+The API contract specifies the normal reporting cadence and leaves retry delays
+to the firmware.
+
+| HTTP response | Retry delay | Reason |
+| --- | --- | --- |
+| 404 Not Found | 4 seconds | The reporting route may become available during deployment. Retrying after four seconds lets the gateway resume promptly once the route is available. |
+| 401 Unauthorized | 30 seconds | The device key or registration may need correction. Frequent retries with the same credentials add unnecessary traffic. |
+| 422 Unprocessable Entity | 30 seconds | A space assignment or mapping may need correction. The longer delay limits repeated submissions while the mismatch persists. |
+| Other 4xx responses | 30 seconds | Keep the default delay for other client errors that may require a configuration or payload change. |
+
+The delay starts when the failed request finishes. Network time can therefore
+make the interval between request starts longer than the listed delay.
+During the wait, the gateway keeps sensing and retries with the latest complete
+snapshot. A Wi-Fi reconnection bypasses the wait. After a valid acknowledgment,
+the gateway resumes reporting on confirmed changes and every four seconds
+measured from the start of the last successful request.
+
 ## SECRETS.H CONFIGURATION
 
 The filename is **`secrets.h`**, plural. Its project-relative location is
