@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <algorithm>
 #include <cJSON.h>
 #include <cstring>
 
@@ -147,8 +148,10 @@ void IoTReporter::run() {
             schedule.reconnected();
             wasConnected = true;
         }
-        // Never publish default/unconfirmed startup occupancy. Confirmed errors are allowed.
+        // Wait for all startup classifications, then require at least one valid reading.
         if (latest.initialized != AllSpots) continue;
+        if (std::all_of(latest.states, latest.states + SpotCount,
+                        [](State state) { return state == State::Error; })) continue;
         if (!schedule.due(now, latest.revision)) continue;
         schedule.started(now);
         ++status.attempts;
@@ -173,17 +176,17 @@ bool IoTReporter::post(const Snapshot& snapshot, int& httpStatus) {
     if (!root) return false;
     cJSON* readings = cJSON_AddArrayToObject(root, "readings");
     bool valid = readings && cJSON_AddStringToObject(root, "device_id", config_.deviceId);
+    int readingCount = 0;
     for (size_t i = 0; valid && i < SpotCount; ++i) {
+        if (snapshot.states[i] == State::Error) continue;
         cJSON* reading = cJSON_CreateObject();
         if (!reading) { valid = false; break; }
         // Attaching transfers ownership to root, which frees all child readings on cleanup.
         cJSON_AddItemToArray(readings, reading);
-        // A confirmed sensor fault is JSON null; normal occupancy remains a string.
         valid = cJSON_AddStringToObject(reading, "space_id", config_.spaceIds[i]) &&
-                (snapshot.states[i] == State::Error
-                    ? cJSON_AddNullToObject(reading, "state")
-                    : cJSON_AddStringToObject(reading, "state",
-                        snapshot.states[i] == State::Occupied ? "occupied" : "vacant"));
+                cJSON_AddStringToObject(reading, "state",
+                    snapshot.states[i] == State::Occupied ? "occupied" : "vacant");
+        ++readingCount;
     }
     // Do not send a partially built report after an allocation failure.
     char* payload = valid ? cJSON_PrintUnformatted(root) : nullptr;
@@ -235,10 +238,10 @@ bool IoTReporter::post(const Snapshot& snapshot, int& httpStatus) {
                 const cJSON* ok = cJSON_GetObjectItemCaseSensitive(result, "accepted");
                 const cJSON* count = cJSON_GetObjectItemCaseSensitive(result, "readings_applied");
                 const cJSON* time = cJSON_GetObjectItemCaseSensitive(result, "received_at");
-                // Require a true boolean and all four readings applied; timestamp syntax is
+                // Require a true boolean and all sent readings applied; timestamp syntax is
                 // not fully checked here, but the received_at string must be present/nonempty.
                 accepted = cJSON_IsTrue(ok) && cJSON_IsNumber(count) &&
-                    count->valuedouble == SpotCount && cJSON_IsString(time) &&
+                    count->valuedouble == readingCount && cJSON_IsString(time) &&
                     present(time->valuestring);
                 cJSON_Delete(result);
             }

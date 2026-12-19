@@ -90,7 +90,7 @@ If the OLED fails initialization, sensing, LEDs, and Serial continue.
 
 ## OCCUPANCY REPORT JSON - WIP
 
-The gateway sends a complete snapshot of its four configured spaces to
+The gateway sends the valid readings from its four configured spaces to
 `POST <IOT_API_BASE_URL>/devices/reports`. For a base URL ending in `/api/v1`,
 the resulting path is `/api/v1/devices/reports`.
 
@@ -105,7 +105,7 @@ X-Device-Key: <provisioned device key>
 The device key is supplied through the header, not the JSON body. This
 endpoint uses device authentication rather than a user JWT.
 
-Example request body (identifiers illustrate a backend assignment):
+Example request body when the sensor for A-03 has a confirmed fault:
 
 ```json
 {
@@ -113,7 +113,6 @@ Example request body (identifiers illustrate a backend assignment):
   "readings": [
     { "space_id": "A-01", "state": "occupied" },
     { "space_id": "A-02", "state": "vacant" },
-    { "space_id": "A-03", "state": null },
     { "space_id": "A-04", "state": "vacant" }
   ]
 }
@@ -122,13 +121,13 @@ Example request body (identifiers illustrate a backend assignment):
 | Field | JSON type | Source and meaning |
 | --- | --- | --- |
 | `device_id` | string | `IOT_DEVICE_ID`; registered backend gateway ID |
-| `readings` | array of objects | Complete snapshot, one entry for each of the four configured spots |
+| `readings` | array of objects | One entry for each configured spot with a valid reading |
 | `readings[].space_id` | string | Corresponding `IOT_SPACE_1` through `IOT_SPACE_4`; registered space assigned to this gateway |
-| `readings[].state` | string or null | Confirmed occupancy classification, mapped as shown below |
+| `readings[].state` | string | Confirmed occupancy classification, mapped as shown below |
 
-All fields shown are required. The API schema requires at least one reading;
-this prototype sends four. The existing API registration rules use gateway
-IDs such as `GW-01` and space IDs such as `A-01`. Physical names such as
+All fields shown are required. If all four sensors have confirmed faults, the
+gateway skips the request until a valid reading is available. The existing API
+registration rules use gateway IDs such as `GW-01` and space IDs such as `A-01`. Physical names such as
 `PROTO-GW-01` and `PROTO-SM-001` are separate from these API identifiers.
 Example IDs do not create or register backend records automatically.
 
@@ -136,7 +135,7 @@ Example IDs do not create or register backend records automatically.
 | --- | --- | --- |
 | Confirmed `FREE` | `"vacant"` | Space has no detected vehicle |
 | Confirmed `OCCUPIED` | `"occupied"` | Vehicle detected |
-| Confirmed `ERROR` | `null` | Occupancy cannot be determined from the sensor |
+| Confirmed `ERROR` | Omitted | The space keeps its last valid backend state and timestamp |
 | Uninitialized / CHECKING | No value sent | Wait until all four spots have a confirmed classification |
 
 JSON is constructed in [IoTReporter::post()](src/IoTReporter.cpp) using cJSON,
@@ -157,12 +156,12 @@ The expected response is HTTP `200` with:
 {
   "accepted": true,
   "received_at": "2026-12-10T10:00:00-04:00",
-  "readings_applied": 4
+  "readings_applied": 3
 }
 ```
 
 The backend supplies `received_at`. The firmware checks boolean `accepted`
-is true, `readings_applied` equals four, and `received_at` is a nonempty string;
+is true, `readings_applied` matches the number sent, and `received_at` is a nonempty string;
 it does not fully validate timestamp syntax. The whole report is accepted or
 rejected. Rejected or failed requests do not advance the last-success time.
 
