@@ -42,7 +42,27 @@ uvicorn app.main:app --host 0.0.0.0
 
 The board sends reports to `http://<this laptop's IP>:8000/api/v1/devices/reports` (find the IP with `ipconfig`). The board and laptop must be on the same Wi-Fi (home or phone hotspot). Allow Python through the Windows firewall when asked.
 
-The device report endpoint itself is added in a later PR (Zapata's task); this setup prepares the database and the device key for it.
+Send a JSON POST with the key printed during seeding in the `X-Device-Key` header.
+Send valid readings on each change and at least every 5 seconds. Omit spaces
+with invalid sensor readings. Include at least one reading and no duplicates.
+Omitted spaces keep their previous occupancy and timestamp so they can time out independently.
+For the seeded board, the body looks like this:
+
+```json
+{
+  "device_id": "GW-01",
+  "readings": [
+    {"space_id": "A-01", "state": "occupied"},
+    {"space_id": "A-02", "state": "vacant"},
+    {"space_id": "A-03", "state": "vacant"},
+    {"space_id": "A-04", "state": "occupied"}
+  ]
+}
+```
+
+An accepted report returns HTTP 200 with `accepted`, `received_at` (UTC), and
+`readings_applied`. Optional numeric `distance_cm` values are validated but
+not stored. Rejected reports leave all readings and timestamps unchanged.
 
 **Security precautions while testing:**
 
