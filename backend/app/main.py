@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.errors import error_body, register_error_handlers
 from app.database import get_db
+from app.device_reports import router as reports_router
 from app.routers import spaces
 
 app = FastAPI(title="Smart Spot API", version="0.1.0")
@@ -33,5 +34,6 @@ def health(db: Session = Depends(get_db)):
     return {"status": "ok"}
 
 
+api.include_router(reports_router)
 api.include_router(spaces.router)
 app.include_router(api)
