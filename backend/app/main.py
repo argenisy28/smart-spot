@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.device_reports import router as reports_router
 
 app = FastAPI(title="Smart Spot API", version="0.1.0")
 
@@ -18,6 +19,7 @@ app.add_middleware(
 )
 
 api = APIRouter(prefix="/api/v1")
+api.include_router(reports_router)
 
 
 @api.get("/health")
