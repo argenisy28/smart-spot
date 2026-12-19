@@ -85,13 +85,13 @@ def receive_report(
     assigned = {space.id for space in spaces}
     if states.keys() - assigned:
         return error(422, "space_not_assigned", "A space is not assigned to this device.")
-    if assigned - states.keys():
-        return error(400, "validation_error", "Include every assigned space.")
 
     received_at = utc_now()
     device.last_seen_at = received_at
     for space in spaces:
+        if space.id not in states:
+            continue
         space.occupancy_state = states[space.id]
         space.last_valid_report_at = received_at
     db.commit()
-    return DeviceReportResult(accepted=True, received_at=received_at, readings_applied=len(spaces))
+    return DeviceReportResult(accepted=True, received_at=received_at, readings_applied=len(states))

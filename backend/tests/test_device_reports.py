@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -53,6 +53,29 @@ def test_full_report_and_heartbeat(client, db, report):
         assert db.get(Space, "B-01").last_valid_report_at is None
 
 
+def test_partial_report_preserves_omitted_space(client, db, report, monkeypatch):
+    first = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    second = first + timedelta(seconds=5)
+    times = iter([first, second])
+    monkeypatch.setattr("app.device_reports.utc_now", lambda: next(times))
+    assert client.post(URL, headers=HEADERS, json=report).status_code == 200
+
+    report["readings"] = [r for r in report["readings"] if r["space_id"] != "A-03"]
+    report["readings"][0]["state"] = "occupied"
+    response = client.post(URL, headers=HEADERS, json=report)
+    assert response.status_code == 200
+    assert response.json()["readings_applied"] == 3
+    db.expire_all()
+    assert db.get(Device, "GW-01").last_seen_at == second
+    omitted = db.get(Space, "A-03")
+    assert omitted.last_valid_report_at == first
+    assert omitted.occupancy_state == "vacant"
+    for reading in report["readings"]:
+        space = db.get(Space, reading["space_id"])
+        assert space.last_valid_report_at == second
+        assert space.occupancy_state == reading["state"]
+
+
 @pytest.mark.parametrize("body", ['{', '{}', '{"device_id":"GW-01","readings":[]}'])
 def test_invalid_body(client, body):
     response = client.post(URL, headers={**HEADERS, "Content-Type": "application/json"}, content=body)
@@ -84,16 +107,12 @@ def test_unauthorized(client, db, report, case):
     ({"distance_cm": "12"}, 400, "validation_error"),
     ({"space_id": "B-01"}, 422, "space_not_assigned"),
     ({"space_id": "missing"}, 422, "space_not_assigned"),
-    (None, 400, "validation_error"),
 ])
 def test_rejection_is_atomic(client, db, report, change, status, code):
     assert client.post(URL, headers=HEADERS, json=report).status_code == 200
     previous = db.get(Device, "GW-01").last_seen_at
     report["readings"][0]["state"] = "occupied"
-    if change is None:
-        report["readings"].pop()
-    else:
-        report["readings"][-1].update(change)
+    report["readings"][-1].update(change)
     response = client.post(URL, headers=HEADERS, json=report)
     assert response.status_code == status
     assert response.json()["error"]["code"] == code

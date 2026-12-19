@@ -43,7 +43,9 @@ uvicorn app.main:app --host 0.0.0.0
 The board sends reports to `http://<this laptop's IP>:8000/api/v1/devices/reports` (find the IP with `ipconfig`). The board and laptop must be on the same Wi-Fi (home or phone hotspot). Allow Python through the Windows firewall when asked.
 
 Send a JSON POST with the key printed during seeding in the `X-Device-Key` header.
-Report every assigned space exactly once on each change and at least every 5 seconds.
+Send valid readings on each change and at least every 5 seconds. Omit spaces
+with invalid sensor readings. Include at least one reading and no duplicates.
+Omitted spaces keep their previous occupancy and timestamp so they can time out independently.
 For the seeded board, the body looks like this:
 
 ```json
