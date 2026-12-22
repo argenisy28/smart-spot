@@ -8,10 +8,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.errors import error_body, register_error_handlers
 from app.database import get_db
 from app.device_reports import router as reports_router
+from app.routers import spaces
 
 app = FastAPI(title="Smart Spot API", version="0.1.0")
+register_error_handlers(app)
 
 # Let the React app (localhost:5173) call this API from the browser.
 app.add_middleware(
@@ -22,7 +25,6 @@ app.add_middleware(
 )
 
 api = APIRouter(prefix="/api/v1")
-api.include_router(reports_router)
 
 
 @api.get("/health")
@@ -31,16 +33,10 @@ def health(db: Annotated[Session, Depends(get_db)]):
     try:
         db.execute(text("SELECT 1"))
     except SQLAlchemyError:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "error": {
-                    "code": "service_unavailable",
-                    "message": "The database can't be reached.",
-                }
-            },
-        )
+        return JSONResponse(status_code=503, content=error_body("service_unavailable", "The database can't be reached."))
     return {"status": "ok"}
 
 
+api.include_router(reports_router)
+api.include_router(spaces.router)
 app.include_router(api)

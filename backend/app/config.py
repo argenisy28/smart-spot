@@ -8,6 +8,7 @@ class Settings(BaseSettings):
 
     database_url: str
     frontend_origin: str = "http://localhost:5173"
+    facility_time_zone: str = "America/Puerto_Rico"  # FR-25
 
 
 settings = Settings()

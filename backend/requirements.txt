@@ -8,5 +8,6 @@ cryptography~=51.0.1
 pydantic-settings~=2.16.4
 alembic~=1.20.1
 bcrypt~=5.1.0
+tzdata~=2026.6  # time zone data for America/Puerto_Rico (needed on Windows)
 pytest~=9.2.0
 httpx~=0.29.0
