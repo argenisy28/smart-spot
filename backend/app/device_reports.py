@@ -1,6 +1,6 @@
 from datetime import datetime
 from secrets import compare_digest
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Security
 from fastapi.exceptions import RequestValidationError
@@ -70,8 +70,8 @@ class DeviceReportResult(BaseModel):
 )
 def receive_report(
     report: DeviceReport,
-    key: str | None = Security(device_key),
-    db: Session = Depends(get_db),
+    key: Annotated[str | None, Security(device_key)],
+    db: Annotated[Session, Depends(get_db)],
 ):
     device = db.get(Device, report.device_id, with_for_update=True)
     if not key or not device or not device.active or not compare_digest(device.key_hash, hash_key(key)):
