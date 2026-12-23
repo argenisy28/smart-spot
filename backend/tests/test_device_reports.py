@@ -1,12 +1,11 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.core.security import hash_key
 from app.database import get_db
 from app.main import app
 from app.models import Device, Space
+from fastapi.testclient import TestClient
 
 URL = "/api/v1/devices/reports"
 HEADERS = {"X-Device-Key": "test-key"}
@@ -43,7 +42,7 @@ def test_full_report_and_heartbeat(client, db, report):
         result = response.json()
         assert result["accepted"] is True
         assert result["readings_applied"] == 4
-        received = datetime.fromisoformat(result["received_at"].replace("Z", "+00:00"))
+        received = datetime.fromisoformat(result["received_at"])
         db.expire_all()
         assert db.get(Device, "GW-01").last_seen_at == received
         for reading in report["readings"]:
@@ -54,7 +53,7 @@ def test_full_report_and_heartbeat(client, db, report):
 
 
 def test_partial_report_preserves_omitted_space(client, db, report, monkeypatch):
-    first = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    first = datetime(2026, 12, 15, tzinfo=UTC)
     second = first + timedelta(seconds=5)
     times = iter([first, second])
     monkeypatch.setattr("app.device_reports.utc_now", lambda: next(times))
