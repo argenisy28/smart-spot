@@ -1,11 +1,9 @@
-# SMART SPOT — IoT PROTOTYPE SPECIFICATIONS - WIP
+# SMART SPOT — IoT PROTOTYPE SPECIFICATIONS
 Prepared by: Felix X. Pagan Gonzalez
 
-Hardware validation: Reported working on the physical prototype.
-
-IMPORTANT: The IoT reporting system shall transmit occupancy reports
-to the backend in accordance with the requirements defined in the 
-Smart Spot API Contract [API Contract](../../docs/contract/openapi.yaml).
+One ESP32-S3 monitors four parking spaces. It updates the LEDs and OLED
+locally and sends confirmed occupancy readings to the backend through the
+[Smart Spot API](../../docs/contract/openapi.yaml) (FR-09 to FR-11, FR-41).
 
 ## HARDWARE
 
@@ -58,7 +56,9 @@ Use the board connector labeled UART for uploads and Serial.
 
 Valid distance at or below 10 cm is OCCUPIED. A greater valid distance
 is FREE. A missing ECHO pulse is classified as ERROR.
-Two consecutive matching classifications confirm a status.
+Two consecutive matching classifications confirm a status. Two consecutive
+missed echoes confirm `ERROR`. While readings disagree, the spot stays in
+`CHECKING` at startup or retains its last confirmed status during operation.
 Sensors are scanned sequentially with 60 ms after each measurement.
 TRIG starts LOW for 2 µs and pulses HIGH for 10 µs.
 ECHO timeout is 30,000 µs. Serial runs at 115,200 baud and reports the
@@ -88,7 +88,32 @@ If the OLED fails initialization, sensing, LEDs, and Serial continue.
 | GPIO 38 | Drives the onboard RGB LED on DevKitC-1 v1.1. |
 | GPIO 0, 3, 45, 46 | Strapping pins sampled at reset. Avoid external loads that could change their startup levels. |
 
-## OCCUPANCY REPORT JSON - WIP
+## OCCUPANCY REPORTING
+
+### Startup and sensor faults
+
+At startup, [`IoTReporter::run()`](src/IoTReporter.cpp) waits for all four
+spots to have a confirmed status. A confirmed `ERROR` counts toward this
+check. A spot still in `CHECKING` delays the first report.
+
+| Confirmed status | Entry in `readings` |
+| --- | --- |
+| `FREE` | Include the space with `"state": "vacant"` |
+| `OCCUPIED` | Include the space with `"state": "occupied"` |
+| `ERROR` | Omit the entire entry for this space |
+
+With one to three confirmed faults, the gateway continues reporting the
+remaining spaces. If all four sensors report `ERROR`, the gateway skips
+the request until at least one sensor confirms `FREE` or `OCCUPIED`.
+
+The [backend](../../backend/app/device_reports.py) updates only the spaces
+in an accepted report. An omitted space keeps its last state and timestamp.
+The [space status service](../../backend/app/services/space_status.py)
+marks that space outdated and unavailable when it has no valid report or
+its last valid report is older than the configured timeout (15 seconds by
+default, FR-14). A new accepted reading refreshes that space's timestamp.
+
+### Request
 
 The gateway sends the valid readings from its four configured spaces to
 `POST <IOT_API_BASE_URL>/devices/reports`. For a base URL ending in `/api/v1`,
@@ -102,10 +127,9 @@ Accept: application/json
 X-Device-Key: <provisioned device key>
 ```
 
-The device key is supplied through the header, not the JSON body. This
-endpoint uses device authentication rather than a user JWT.
-
-Example request body when the sensor for A-03 has a confirmed fault:
+The gateway authenticates with `X-Device-Key`. Keep the key out of the JSON
+body. For example, when A-03 has a confirmed fault, the gateway sends the
+other three readings together.
 
 ```json
 {
@@ -120,50 +144,49 @@ Example request body when the sensor for A-03 has a confirmed fault:
 
 | Field | JSON type | Source and meaning |
 | --- | --- | --- |
-| `device_id` | string | `IOT_DEVICE_ID`; registered backend gateway ID |
-| `readings` | array of objects | One entry for each configured spot with a valid reading |
-| `readings[].space_id` | string | Corresponding `IOT_SPACE_1` through `IOT_SPACE_4`; registered space assigned to this gateway |
-| `readings[].state` | string | Confirmed occupancy classification, mapped as shown below |
+| `device_id` | string | Registered gateway ID from `IOT_DEVICE_ID` |
+| `readings` | array of objects | One to four confirmed occupancy readings |
+| `readings[].space_id` | string | Assigned space ID from `IOT_SPACE_1` through `IOT_SPACE_4` |
+| `readings[].state` | string | `"occupied"` or `"vacant"` |
 
-All fields shown are required. If all four sensors have confirmed faults, the
-gateway skips the request until a valid reading is available. The existing API
-registration rules use gateway IDs such as `GW-01` and space IDs such as `A-01`. Physical names such as
-`PROTO-GW-01` and `PROTO-SM-001` are separate from these API identifiers.
-Example IDs do not create or register backend records automatically.
-
-| Firmware condition | JSON `state` | Reporting behavior |
-| --- | --- | --- |
-| Confirmed `FREE` | `"vacant"` | Space has no detected vehicle |
-| Confirmed `OCCUPIED` | `"occupied"` | Vehicle detected |
-| Confirmed `ERROR` | Omitted | The space keeps its last valid backend state and timestamp |
-| Uninitialized / CHECKING | No value sent | Wait until all four spots have a confirmed classification |
+All fields shown are required. The firmware uses distance locally and sends
+only the classification. API IDs such as `GW-01` and `A-01` are separate
+from physical labels such as `PROTO-GW-01` and `PROTO-SM-001`.
 
 JSON is constructed in [IoTReporter::post()](src/IoTReporter.cpp) using cJSON,
 serialized with `cJSON_PrintUnformatted()`, and passed to `HTTPClient::POST()`.
 It exists temporarily in memory and is not saved as a JSON file.
 
-Confirmed changes trigger reports; unchanged occupancy is reported every
-four seconds in normal operation, leaving margin below the API's five-second
-interval. Wi-Fi and HTTP run on a separate FreeRTOS worker, while sensor
-scanning and OLED updates continue. During network delays, pending snapshots
-are replaced by the newest state rather than retained as an event history.
+### Reporting schedule
 
-### Backend acknowledgment - WIP
+In normal operation, a confirmed change triggers a report. With no changes,
+the gateway sends a report every four seconds, measured from the start of
+the last successful request. This leaves one second of margin against the
+five-second interval in FR-41.
 
-The expected response is HTTP `200` with:
+Wi-Fi and HTTP run on a separate FreeRTOS task while sensor scanning and
+OLED updates continue. A one-entry queue keeps the latest snapshot during
+network delays. If a spot changes during a request, the acknowledgment
+applies only to the snapshot sent. The newer snapshot remains pending.
+
+### Backend acknowledgment
+
+For the three readings above, the backend returns HTTP `200` with a body
+like this one.
 
 ```json
 {
   "accepted": true,
-  "received_at": "2026-12-10T10:00:00-04:00",
+  "received_at": "2026-12-15T18:30:00Z",
   "readings_applied": 3
 }
 ```
 
-The backend supplies `received_at`. The firmware checks boolean `accepted`
-is true, `readings_applied` matches the number sent, and `received_at` is a nonempty string;
-it does not fully validate timestamp syntax. The whole report is accepted or
-rejected. Rejected or failed requests do not advance the last-success time.
+The firmware records success only for HTTP `200` with boolean `accepted`
+set to `true`, a numeric `readings_applied` equal to the number sent, and
+a nonempty `received_at` string. It does not validate the timestamp format.
+The backend accepts or rejects the submitted readings together. Failed
+requests leave the firmware's last successful report time unchanged.
 
 ### HTTP retry timing
 
@@ -171,19 +194,21 @@ The gateway uses the following local retry policy for failed occupancy reports.
 The API contract specifies the normal reporting cadence and leaves retry delays
 to the firmware.
 
-| HTTP response | Retry delay | Reason |
-| --- | --- | --- |
-| 404 Not Found | 4 seconds | The reporting route may become available during deployment. Retrying after four seconds lets the gateway resume promptly once the route is available. |
-| 401 Unauthorized | 30 seconds | The device key or registration may need correction. Frequent retries with the same credentials add unnecessary traffic. |
-| 422 Unprocessable Entity | 30 seconds | A space assignment or mapping may need correction. The longer delay limits repeated submissions while the mismatch persists. |
-| Other 4xx responses | 30 seconds | Keep the default delay for other client errors that may require a configuration or payload change. |
+| Failure | Delay before retry |
+| --- | --- |
+| HTTP 404 | 4 seconds |
+| Other HTTP 4xx, including 400, 401 and 422 | 30 seconds |
+| Transport errors, HTTP 5xx, invalid acknowledgments and other failures | Start at 1 second with no prior delay. Double the previous delay up to 5 seconds. |
 
-The delay starts when the failed request finishes. Network time can therefore
-make the interval between request starts longer than the listed delay.
-During the wait, the gateway keeps sensing and retries with the latest complete
-snapshot. A Wi-Fi reconnection bypasses the wait. After a valid acknowledgment,
-the gateway resumes reporting on confirmed changes and every four seconds
-measured from the start of the last successful request.
+[`ReportingSchedule`](include/ReportingSchedule.h) starts the delay when
+the failed request finishes. Even confirmed changes wait for the retry.
+The worker then sends the latest eligible readings. A valid acknowledgment
+clears the delay.
+
+The gateway enables automatic Wi-Fi reconnection and also calls
+`WiFi.reconnect()` at ten-second intervals while disconnected. When the
+worker detects reconnection, it clears any retry delay and checks the latest
+snapshot immediately.
 
 ## SECRETS.H CONFIGURATION
 
@@ -237,15 +262,16 @@ credentials; replace them with the actual configuration:
 | `IOT_SPACE_1`–`IOT_SPACE_4` | Four nonempty, distinct registered space IDs assigned to the gateway; map to firmware spots 1–4 respectively |
 | `IOT_ROOT_CA` | `nullptr` for HTTP; trusted PEM CA certificate string for HTTPS |
 
-Use the backend computer's reachable LAN IP or hostname. `localhost` on the
-ESP32 refers to the ESP32 itself. The example IP address is not a prescribed
-project address. The backend must listen on a reachable interface and port.
+For the prototype, follow the [backend setup instructions](../../backend/README.md).
+On a fresh database, [`python -m app.seed`](../../backend/app/seed.py) creates
+`GW-01` with spaces `A-01` through `A-04`. It prints the device key once
+when it creates the gateway. Put that key in `IOT_DEVICE_KEY`. Running the
+seed again keeps the existing key.
 
-An administrator registers the gateway and its assigned spaces, then supplies
-the device key returned by the backend. Key rotation invalidates the old key;
-update this configuration and rebuild/upload the firmware after rotation.
-Configuration is compiled into firmware, so other changes to `secrets.h`
-also require rebuilding and uploading.
+Use the HTTP example only on a trusted test network. For the LAN test, run
+`uvicorn app.main:app --host 0.0.0.0` from the configured `backend` directory.
+Set `IOT_API_BASE_URL` to the backend computer's LAN address with port 8000
+and the `/api/v1` prefix. On the ESP32, `localhost` refers to the board itself.
 
 `main.cpp` includes `secrets.h` when present and otherwise uses the example
 template. The template's empty SSID/key disable reporting while local sensing
@@ -258,11 +284,39 @@ provision a correct device clock for certificate validation. Automatic clock
 synchronization is not implemented by the reporter, and certificate checking
 is not bypassed.
 
+## BUILD AND VERIFICATION
+
+Run these commands in a PlatformIO terminal from `firmware/esp32-prototype`.
+The first command builds the firmware. The second uploads it to the
+connected board. Rebuild and upload after changing `secrets.h`.
+
+```powershell
+pio run -e rymcu-esp32-s3-devkitc-1
+pio run -e rymcu-esp32-s3-devkitc-1 -t upload
+```
+
+The team confirmed on the prototype that reporting continues when one
+sensor has a confirmed fault. To repeat the check, monitor the local
+indicators and query `GET /api/v1/spaces` on the backend.
+
+1. Start with all four spaces reporting. Record each space's
+   `occupancy.last_valid_report_at`.
+2. Simulate two consecutive missed echoes on one sensor. Its LEDs turn off
+   and its number blinks on the OLED. The other three spaces continue to
+   receive updates. The omitted space keeps its previous timestamp.
+3. With the default timeout, check again more than 15 seconds after the
+   omitted space's last valid report. Expect `occupancy.outdated` to be
+   `true` and `status` to be `"unavailable"` for that space.
+4. Restore two matching valid readings. After the backend accepts the next
+   report, verify that the timestamp advances and `occupancy.outdated`
+   returns to `false`.
 
 ## REFERENCES
 
 - Project workbook: IoTSpecifications.xlsx
-- Firmware: [src/main.cpp](src/main.cpp) (bc71604)
+- [Sensor scanning and display](src/main.cpp)
+- [Occupancy reporting](src/IoTReporter.cpp) and [retry schedule](include/ReportingSchedule.h)
+- [Backend device reports](../../docs/device-reports.md)
 - Local ESP32-S3 Series datasheet v2.2: page 18, note 4 (1.8 V GPIOs)
 - Espressif WROOM-2 datasheet: https://documentation.espressif.com/esp32-s3-wroom-2_datasheet_en.pdf
 - Espressif DevKitC-1 v1.1 guide: https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html
