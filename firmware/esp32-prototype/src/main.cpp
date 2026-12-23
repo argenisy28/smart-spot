@@ -43,6 +43,16 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+// Optional private configuration: the checked-in template keeps reporting disabled by default.
+#include "IoTReporter.h"
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.example.h"
+#endif
+
+// Global lifetime keeps the reporter alive for the FreeRTOS worker that references it.
+IoTReporter reporter;
 
 // ============================================================
 // Parking Spot Structure
@@ -274,6 +284,18 @@ void setup()
     updateDisplay();
     lastErrorBlinkMs = millis();
     Serial.println("====================================");
+
+    // Start reporting only after local hardware initialization. Configuration macros expand
+    // to string literals, so their storage remains valid after setup() returns.
+    const IoTReporter::Config reportingConfig = {
+        IOT_WIFI_SSID, IOT_WIFI_PASSWORD, IOT_API_BASE_URL,
+        IOT_DEVICE_ID, IOT_DEVICE_KEY,
+        {IOT_SPACE_1, IOT_SPACE_2, IOT_SPACE_3, IOT_SPACE_4}, IOT_ROOT_CA
+    };
+    // Network connection happens inside the worker; begin() does not wait for Wi-Fi or HTTP.
+    if (!reporter.begin(reportingConfig)) {
+        Serial.println("IoT reporting disabled: check configuration/task allocation.");
+    }
 }
 
 
@@ -367,6 +389,13 @@ void updateSpotStatus(ParkingSpot &spot, ParkingState currentState)
     // Called only after two consecutive classified readings agree.
     spot.spotStatus = currentState;
     spot.initialized = true;
+
+    // Only copies confirmed state to a fixed-size queue. HTTP never runs here.
+    // Convert the sensor enum to wire-facing states without changing detection or outputs.
+    reporter.setSpotState(spot.id,
+        currentState == ParkingState::ERROR ? IoTReporter::State::Error :
+        (currentState == ParkingState::OCCUPIED ? IoTReporter::State::Occupied :
+                                               IoTReporter::State::Vacant));
 
     updateLEDs(spot);
 
