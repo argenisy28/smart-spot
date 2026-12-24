@@ -1,12 +1,29 @@
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+import os
 
-import app.models  # noqa: F401  (registers every table)
-from app.database import Base, get_db
-from app.main import app
+# Tests never read the real secret from .env; set one before the app is imported.
+os.environ.setdefault("JWT_SECRET", "test-secret-used-only-by-pytest-0123456789")
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+
+import app.models  # noqa: E402, F401  (registers every table)
+from app.core.tokens import create_token  # noqa: E402
+from app.database import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture
+def auth_header():
+    """auth_header(user_id) gives headers for a request made by an existing user,
+    without going through /auth/login."""
+
+    def make(user_id: int, role: str = "customer") -> dict:
+        return {"Authorization": f"Bearer {create_token(user_id, role)}"}
+
+    return make
 
 
 def memory_engine():

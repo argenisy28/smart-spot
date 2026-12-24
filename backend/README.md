@@ -15,6 +15,13 @@ FastAPI REST API, business rules and database. Owners: Zapata, Argenis.
 2. Copy `.env.example` to `.env` and choose a database (`.env` is never committed):
    - **MySQL** (normal development): MySQL 8.4 running with a database named `smartspot`; put your MySQL user and password in `DATABASE_URL`.
    - **SQLite** (quick setup, e.g. hardware testing without MySQL): `DATABASE_URL=sqlite:///./smartspot.db`
+   - **JWT_SECRET**: a random value that signs login tokens. Generate one and paste it after `JWT_SECRET=`:
+
+     ```
+     python -c "import secrets; print(secrets.token_urlsafe(32))"
+     ```
+
+     Each computer uses its own value. Changing it logs everyone out.
 
 3. Create the tables and the team's test data:
 
@@ -33,6 +40,17 @@ uvicorn app.main:app --reload
 
 - Health check: http://localhost:8000/api/v1/health → `{"status":"ok"}`
 - Interactive API docs: http://localhost:8000/docs
+
+### Logging in
+
+Most endpoints need a login token. `POST /api/v1/auth/login` with
+`{"identifier": "admin", "password": "..."}` (username or email) returns a `token`.
+Send it on later requests as `Authorization: Bearer <token>`. In http://localhost:8000/docs,
+click **Authorize** and paste the token.
+
+- A token lasts 30 minutes. Every successful request returns a new one in the
+  `X-Refreshed-Token` response header; the frontend should save it and use it next.
+- `POST /api/v1/auth/logout` ends the session; its tokens stop working.
 
 ### Hardware testing (ESP32 on the same Wi-Fi)
 

@@ -101,9 +101,9 @@ def test_precedence_unavailable_then_occupied_then_reserved(db):
 # --- Endpoints -------------------------------------------------------------------
 
 
-def test_get_spaces_returns_the_contract_shape_in_facility_time(api, db):
+def test_get_spaces_returns_the_contract_shape_in_facility_time(api, db, auth_header):
     facility(db, last_report=utc_now() - timedelta(seconds=2))
-    response = api.get("/api/v1/spaces")
+    response = api.get("/api/v1/spaces", headers=auth_header(1))
     assert response.status_code == 200
     body = response.json()
     assert [s["id"] for s in body] == ["A-01", "A-02", "A-03", "A-04"]
@@ -115,15 +115,22 @@ def test_get_spaces_returns_the_contract_shape_in_facility_time(api, db):
     assert first["occupancy"]["last_valid_report_at"].endswith("-04:00")  # Puerto Rico time
 
 
-def test_get_one_space(api, db):
+def test_get_one_space(api, db, auth_header):
     facility(db, last_report=utc_now())
-    response = api.get("/api/v1/spaces/A-02")
+    response = api.get("/api/v1/spaces/A-02", headers=auth_header(1))
     assert response.status_code == 200
     assert response.json()["id"] == "A-02"
 
 
-def test_unknown_space_returns_contract_error(api, db):
+def test_unknown_space_returns_contract_error(api, db, auth_header):
     facility(db)
-    response = api.get("/api/v1/spaces/Z-99")
+    response = api.get("/api/v1/spaces/Z-99", headers=auth_header(1))
     assert response.status_code == 404
     assert response.json() == {"error": {"code": "not_found", "message": "Space Z-99 doesn't exist."}}
+
+
+def test_spaces_require_login(api, db):
+    facility(db)
+    response = api.get("/api/v1/spaces")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthenticated"

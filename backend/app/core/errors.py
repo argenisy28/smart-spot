@@ -33,7 +33,9 @@ def register_error_handlers(app: FastAPI) -> None:
         # FastAPI's default is 422 with its own shape; the contract uses 400 validation_error.
         first = exc.errors()[0] if exc.errors() else {}
         location = [str(part) for part in first.get("loc", []) if part not in ("body", "query", "path")]
+        # Our own checks (e.g. "Username must be 3 to 50 characters.") come prefixed with "Value error, ".
+        message = first.get("msg", "Invalid request.").removeprefix("Value error, ")
         return JSONResponse(
             status_code=400,
-            content=error_body("validation_error", first.get("msg", "Invalid request."), ".".join(location) or None),
+            content=error_body("validation_error", message, ".".join(location) or None),
         )
