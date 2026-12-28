@@ -28,3 +28,5 @@ class Reservation(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     entered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     canceled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    # Display only (FR-49): saved when the reservation is created, so a later rate change doesn't alter it.
+    estimated_cost_cents: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

@@ -12,7 +12,7 @@ from app.core.auth import REFRESH_HEADER
 from app.core.errors import error_body, register_error_handlers
 from app.database import get_db
 from app.device_reports import router as reports_router
-from app.routers import accounts, spaces
+from app.routers import accounts, reservations, spaces
 
 app = FastAPI(title="Smart Spot API", version="0.1.0")
 register_error_handlers(app)
@@ -43,4 +43,5 @@ def health(db: Annotated[Session, Depends(get_db)]):
 api.include_router(accounts.router)
 api.include_router(reports_router)
 api.include_router(spaces.router)
+api.include_router(reservations.router)
 app.include_router(api)

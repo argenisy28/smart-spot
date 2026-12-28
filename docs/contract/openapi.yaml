@@ -796,12 +796,16 @@ components:
 
     Space:
       type: object
-      required: [id, name, status, enabled_for_reservations, occupancy]
+      required: [id, name, status, enabled_for_reservations, hourly_rate_cents, occupancy]
       properties:
         id: { type: string, examples: ["A-01"] }
         name: { type: string, examples: ["Level 1, space 1"] }
         status: { $ref: "#/components/schemas/SpaceStatus" }
         enabled_for_reservations: { type: boolean }
+        hourly_rate_cents:
+          type: integer
+          description: Same rate for every space, for the display-only estimated cost (FR-49). 200 = $2.00 per hour
+          examples: [200]
         occupancy: { $ref: "#/components/schemas/Occupancy" }
 
     SpaceCreate:
@@ -837,7 +841,7 @@ components:
 
     Reservation:
       type: object
-      required: [id, space_id, user_id, start_time, end_time, status, created_at, entered_at, canceled_at]
+      required: [id, space_id, user_id, start_time, end_time, status, created_at, entered_at, canceled_at, estimated_cost_cents]
       properties:
         id: { type: integer, examples: [2041] }
         space_id: { type: string }
@@ -848,6 +852,13 @@ components:
         created_at: { type: string, format: date-time }
         entered_at: { type: [string, "null"], format: date-time }
         canceled_at: { type: [string, "null"], format: date-time }
+        estimated_cost_cents:
+          type: integer
+          description: |
+            Display only; no payment is processed (FR-49). The hourly rate times the reserved
+            time, counted in started half-hours, saved when the reservation is created.
+            Example: 1 h 10 min at 200/hour = 300 ($3.00).
+          examples: [300]
 
     QRPass:
       type: object
@@ -1003,11 +1014,12 @@ components:
 
     Config:
       type: object
-      required: [reservation_grace_minutes, early_entry_minutes, device_timeout_seconds, time_zone]
+      required: [reservation_grace_minutes, early_entry_minutes, device_timeout_seconds, hourly_rate_cents, time_zone]
       properties:
         reservation_grace_minutes: { type: integer, minimum: 5, maximum: 60, default: 15 }
         early_entry_minutes: { type: integer, minimum: 0, maximum: 30, default: 5 }
         device_timeout_seconds: { type: integer, minimum: 10, maximum: 300, default: 15 }
+        hourly_rate_cents: { type: integer, minimum: 0, maximum: 5000, default: 200 }
         time_zone:
           type: string
           const: America/Puerto_Rico
@@ -1020,3 +1032,4 @@ components:
         reservation_grace_minutes: { type: integer, minimum: 5, maximum: 60 }
         early_entry_minutes: { type: integer, minimum: 0, maximum: 30 }
         device_timeout_seconds: { type: integer, minimum: 10, maximum: 300 }
+        hourly_rate_cents: { type: integer, minimum: 0, maximum: 5000 }

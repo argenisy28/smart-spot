@@ -19,4 +19,5 @@ class SpaceOut(BaseModel):
     name: str
     status: SpaceStatus
     enabled_for_reservations: bool
+    hourly_rate_cents: int  # same for every space; display only (FR-49)
     occupancy: Occupancy
