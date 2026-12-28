@@ -304,10 +304,10 @@ paths:
             schema: { $ref: "#/components/schemas/AccessValidateRequest" }
       responses:
         "200":
-          description: Allow or deny decision
+          description: Allow or deny decision, as saved in the access log
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/AccessDecision" }
+              schema: { $ref: "#/components/schemas/AccessEvent" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
