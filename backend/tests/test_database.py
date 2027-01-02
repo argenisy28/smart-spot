@@ -109,3 +109,14 @@ def test_passwords_longer_than_72_bytes_are_rejected():
     with pytest.raises(ValueError):
         hash_password("a" * 73)
     assert verify_password("a" * 73, hash_password("a" * 72)) is False
+
+
+# --- Connection options -------------------------------------------------------------
+
+
+def test_mysql_uses_read_committed_so_locked_checks_see_saved_rows():
+    """Regression test for the double reservation found in STD RUN-02 (REPEATABLE READ snapshot)."""
+    from app.database import engine_options
+
+    assert engine_options("mysql+pymysql://u:p@localhost/smartspot") == {"isolation_level": "READ COMMITTED"}
+    assert engine_options("sqlite:///./smartspot.db") == {"connect_args": {"check_same_thread": False}}
