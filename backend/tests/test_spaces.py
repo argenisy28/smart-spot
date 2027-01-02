@@ -108,7 +108,8 @@ def test_get_spaces_returns_the_contract_shape_in_facility_time(api, db, auth_he
     body = response.json()
     assert [s["id"] for s in body] == ["A-01", "A-02", "A-03", "A-04"]
     first = body[0]
-    assert set(first) == {"id", "name", "status", "enabled_for_reservations", "occupancy"}
+    assert set(first) == {"id", "name", "status", "enabled_for_reservations", "hourly_rate_cents", "occupancy"}
+    assert first["hourly_rate_cents"] == 200
     assert first["status"] == "available"
     assert first["occupancy"]["state"] == "vacant"
     assert first["occupancy"]["outdated"] is False
